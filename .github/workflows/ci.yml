@@ -28,7 +28,8 @@ jobs:
           elif [ "$RUNNER_OS" = Windows ]; then
             V=8.30.1
             curl -fsSL -o "$RUNNER_TEMP/gl.zip" "https://github.com/gitleaks/gitleaks/releases/download/v${V}/gitleaks_${V}_windows_x64.zip"
-            mkdir -p "$HOME/bin" && unzip -o -q "$RUNNER_TEMP/gl.zip" gitleaks.exe -d "$HOME/bin"
+            # Windows' own tar reads zip; the runner image no longer has unzip in Git Bash (15/12/2026).
+            mkdir -p "$HOME/bin" && "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -w "$RUNNER_TEMP/gl.zip")" -C "$(cygpath -w "$HOME/bin")" gitleaks.exe
             echo "$HOME/bin" >> "$GITHUB_PATH"; export PATH="$HOME/bin:$PATH"
           else
             V=8.30.1
