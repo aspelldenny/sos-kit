@@ -7,6 +7,9 @@ links = ["CLAUDE.md", "docs/BACKLOG.md"]
 [ready]
 cmd = 'cargo test --locked --workspace && tests/adapters/run.sh && cargo build -q -p sos-cli && tests/smoke.sh "${CARGO_TARGET_DIR:-target}/debug/sos"'
 
+[review]
+product = '^(crates/[^/]+/src|harness-lite|templates|scripts|adapters|hooks)/'
+
 [git]
 protect_default_branch = true
 

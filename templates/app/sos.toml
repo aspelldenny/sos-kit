@@ -45,7 +45,17 @@ links = ["AGENTS.md", "docs/BACKLOG.md"]
 [ready]
 # The one command that checks the whole product (build plus end-to-end), run before a handover by
 # `sos gate ready`, which records revision and result in evidence/ready/. e.g. "make ready"
+# Keep it to the build, all unit tests and one UI test per journey: it runs after every merged slice.
 cmd = ""
+# Everything, slow tests included: `sos gate ready --full`, once on the candidate to submit. No time limit.
+full_cmd = ""
+# A green run of `cmd` over this many minutes is recorded OVER, not PASS; at twice this it is stopped. 0: no limit.
+max_minutes = 45
+
+[review]
+# Regex of product code paths. After 3 reviews with no change to these files, `sos` wants a decision
+# (`sos review`). Empty: every file but docs, tests (also `…Tests/` folders), harness-lite/, scripts/ and hidden ones.
+product = ''
 
 [blueprint]
 # Journeys with concrete examples, data model, irreversible actions (template: harness-lite/templates/BLUEPRINT.md).

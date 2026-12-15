@@ -831,6 +831,9 @@ pub fn check(dir: &Path) -> Result<i32> {
                             `sos stage` says how (no [stage] table? copy it from harness-lite/templates/sos.toml)".into());
             }
             errors.extend(st.errors.iter().map(|e| format!("[stage] {e} — `sos stage` shows the table")));
+            if let Err(e) = crate::review::pattern(&cfg.review) {
+                errors.push(format!("{e:#}"));
+            }
             if cfg.ready.cmd.trim().is_empty() {
                 warns.push("[ready] cmd is empty in .sos.toml: set what exercises the whole product, then `sos gate ready` before handing over".into());
             }
@@ -858,6 +861,10 @@ pub fn check(dir: &Path) -> Result<i32> {
                 if !cmds.iter().any(|(k, c)| k == "PreToolUse" && c.contains("pre-bash")) {
                     // Wiring from before 0.3.13: the simulator guard never runs (tap-luyen 31/10/2026).
                     warns.push(format!("{file} has no PreToolUse Bash hook (pre-bash, the simulator guard): \
+                                        `sos update --wiring` adds it"));
+                }
+                if agent == "claude" && !cmds.iter().any(|(k, c)| k == "PreToolUse" && c.contains("pre-agent")) {
+                    warns.push(format!("{file} has no PreToolUse Agent hook (pre-agent: reviews by the `reviewer` subagent are not counted): \
                                         `sos update --wiring` adds it"));
                 }
             }

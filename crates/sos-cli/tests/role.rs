@@ -172,3 +172,81 @@ fn long_vietnamese_state_and_claude_error_are_handled() {
     assert_eq!(o.status.code(), Some(1), "{}", out(&o));
     assert!(out(&o).contains("Reached max turns"), "{}", out(&o));
 }
+
+/// `sos` with `input` on stdin, for the hook.
+fn hook(d: &Path, input: &str) -> Output {
+    use std::io::Write;
+    let mut c = Command::new(env!("CARGO_BIN_EXE_sos")).current_dir(d.join("repo")).env("CLAUDE_PROJECT_DIR", d.join("repo"))
+        .args(["hook", "claude", "pre-agent", "--protocol", "1"])
+        .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    c.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    c.wait_with_output().unwrap()
+}
+
+#[test]
+fn a_review_loop_on_unchanged_product_code_stops_for_a_decision() {
+    let d = setup();
+    let repo = d.path().join("repo");
+    let brief = d.path().join("brief.md");
+    let review = || sos(d.path(), &["role", "reviewer", "--from", "claude", "--brief", brief.to_str().unwrap()], &[]);
+    let reviewer = r#"{"tool_name":"Agent","tool_input":{"subagent_type":"reviewer"}}"#;
+
+    // Documents only: nothing to count, nothing refused.
+    for _ in 0..4 {
+        assert!(review().status.success());
+    }
+    assert!(!repo.join(".advise-state/reviews.jsonl").exists());
+
+    std::fs::create_dir_all(repo.join("App")).unwrap();
+    std::fs::create_dir_all(repo.join("AppUITests")).unwrap();
+    std::fs::write(repo.join("App/Main.swift"), "let a = 1\n").unwrap();
+    assert!(!sos(d.path(), &["review", "decide", "early"], &[]).status.success(), "nothing to decide yet");
+    // Two through `sos role`, one through the native subagent: one count. Test code does not reset it,
+    // and neither does committing the same content.
+    assert!(review().status.success());
+    std::fs::write(repo.join("AppUITests/AuditUITests.swift"), "// stricter\n").unwrap();
+    assert!(review().status.success());
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-qm", "wip"]);
+    assert!(hook(d.path(), r#"{"tool_name":"Agent","tool_input":{"subagent_type":"worker"}}"#).status.success());
+    assert!(hook(d.path(), reviewer).status.success());
+
+    for o in [review(), hook(d.path(), reviewer)] {
+        assert!(!o.status.success() && out(&o).contains("3 reviews") && out(&o).contains("sos review decide"), "{}", out(&o));
+    }
+    assert_eq!(hook(d.path(), reviewer).status.code(), Some(2), "a hook blocks with 2");
+    assert!(out(&sos(d.path(), &["hook", "status"], &[])).contains("Review loop: 3 reviews"));
+    assert!(!sos(d.path(), &["review", "decide", "  "], &[]).status.success());
+    assert!(sos(d.path(), &["review", "decide", "the audit stays as is; AX5 edges are not covered"], &[]).status.success());
+    assert!(review().status.success());
+
+    // From the 10th on only Chủ nhà's words open it.
+    for _ in 0..2 {
+        assert!(review().status.success());
+    }
+    assert!(sos(d.path(), &["review", "decide", "again"], &[]).status.success());
+    for _ in 0..3 {
+        assert!(review().status.success());
+    }
+    let o = review();
+    assert!(!o.status.success() && out(&o).contains("--owner"), "{}", out(&o));
+    assert!(!sos(d.path(), &["review", "decide", "once more"], &[]).status.success());
+    assert!(sos(d.path(), &["review", "decide", "--owner", "làm tiếp đi"], &[]).status.success());
+    assert!(review().status.success());
+
+    // The product changed: a new count.
+    std::fs::write(repo.join("App/Main.swift"), "let a = 2\n").unwrap();
+    assert!(out(&sos(d.path(), &["review"], &[])).contains("0 review(s)"));
+    assert!(review().status.success());
+}
+
+#[test]
+fn a_review_that_cannot_be_counted_is_refused() {
+    let d = setup();
+    let toml = d.path().join("repo/.sos.toml");
+    std::fs::write(&toml, std::fs::read_to_string(&toml).unwrap() + "[review]\nproduct = '('\n").unwrap();
+    git(&d.path().join("repo"), &["add", ".sos.toml"]);
+    let o = hook(d.path(), r#"{"tool_name":"Agent","tool_input":{"subagent_type":"reviewer"}}"#);
+    assert!(o.status.code() == Some(2) && out(&o).contains("How to fix"), "{}", out(&o));
+    assert_eq!(hook(d.path(), "not json").status.code(), Some(2));
+}

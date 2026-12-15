@@ -26,7 +26,7 @@ A new app, or a new area of one, goes through five stages; [Quản đốc](roles
 | 1. Blueprint | Kiến trúc sư | `sos gate blueprint`: the file in `.sos.toml` `[blueprint] file` (template: `templates/BLUEPRINT.md`) has journeys, each with a concrete example and one marked `(skeleton)`, a data model and the irreversible actions. Presence only; whether they are right is the review |
 | 2. Blueprint review | Người soát | none; the brief opens with `Reviewing:` and `Goals:` |
 | 3. Skeleton | Thợ | `sos gate skeleton`: the last recorded `sos gate ready` run passed, so one journey works end to end. Until one has, the session-start status says so |
-| 4. Growth | Thợ | each journey adds its test to `[ready] cmd` |
+| 4. Growth | Thợ | each journey adds one UI test to `[ready] cmd`; side cases go to unit tests or `full_cmd` |
 | 5. Review of the running product, then Chủ nhà | Người soát | `sos gate ready` |
 
 The gates cannot see which journey the ready command walks, or that a second journey is being started; Quản đốc runs `sos gate skeleton` before briefing one and quotes its line.
@@ -43,7 +43,9 @@ These five sit inside a longer order, A to K: A research, B intent page, C deman
 
 `sos gate all` covers: staged secrets (gitleaks), `.env` commits, case collisions, the default-branch rule, wording rules, state-doc size caps, dead links in the docs agents read, `FEATURES.json` identity and the `[stage]` table (when `.sos.toml` is staged). Configure them in `.sos.toml` (template: `templates/sos.toml`). Extra project checks go in `hooks/pre-commit.local` / `hooks/pre-push.local` / `hooks/commit-msg.local` (executable, project-owned).
 
-**Ready.** `sos gate ready` runs `.sos.toml` `[ready] cmd` before a handover and records revision and result in `evidence/ready/`; the session-start status shows the last result, says when it no longer speaks for the current tree, or that nothing checks the whole product yet. Not part of `sos gate all`.
+**Review loops.** `sos` counts the reviews made while the product code (`.sos.toml` `[review] product`) does not change. After three it refuses the next until `sos review decide "<what changes>"`; from the tenth on it needs Chủ nhà's words (`--owner`). `sos review` shows the count.
+
+**Ready.** `sos gate ready` runs `.sos.toml` `[ready] cmd` after a merged slice and before a handover, within `max_minutes` (`--full` runs `full_cmd`, with no limit, once on the candidate to submit) and records revision and result in `evidence/ready/`; the session-start status shows the last result, says when it no longer speaks for the current tree, or that nothing checks the whole product yet. Not part of `sos gate all`.
 
 **Models.** `.sos.toml` `[roles]` sets backend, model and effort per role; the Claude wrappers in `.claude/agents/` mirror it and `sos check` compares them. `sos role` runs a role from any agent on that table (stdin closed, time limit, logged); use it instead of hand-written `codex exec` / `claude -p` calls.
 

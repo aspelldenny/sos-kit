@@ -20,6 +20,11 @@
 //!
 //! [ready]                      # the check that says the whole product still works
 //! cmd = "make ready"           # run by `sos gate ready`, which records revision and result
+//! full_cmd = "make ready-full" # run by `sos gate ready --full`, once on a candidate
+//! max_minutes = 45             # a green run of cmd over this is OVER, not PASS
+//!
+//! [review]                     # reviews are counted while the product code does not change
+//! product = ''                 # regex of product paths; empty: all but docs, tests, the kit, scripts
 //!
 //! [features]                   # FEATURES.json identity rules (was features-guard)
 //! file = "docs/FEATURES.json"
@@ -93,6 +98,8 @@ pub struct Config {
     pub docs: DocsConfig,
     #[serde(default)]
     pub ready: ReadyConfig,
+    #[serde(default)]
+    pub review: ReviewConfig,
     #[serde(default)]
     pub features: FeaturesConfig,
     #[serde(default)]
@@ -358,6 +365,22 @@ impl Default for DocsConfig {
 pub struct ReadyConfig {
     #[serde(default)]
     pub cmd: String,
+    /// `sos gate ready --full`: everything, once on a candidate (a store submission, a storage change).
+    #[serde(default)]
+    pub full_cmd: String,
+    /// Longest `cmd` may take. A green run over it is recorded OVER, not PASS; at twice the limit it
+    /// is stopped. Absent or 0: no limit. (Ninety-Five: 3 minutes on 12/11/2026, 4.6 hours on 03/12.)
+    #[serde(default)]
+    pub max_minutes: u64,
+}
+
+/// Which files are product code, for the count of reviews since it last changed (`sos review`).
+#[derive(Debug, Deserialize, Default, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewConfig {
+    /// Regex of repo-relative paths; empty: all but docs, tests, evidence, the kit and scripts.
+    #[serde(default)]
+    pub product: String,
 }
 
 #[derive(Debug, Deserialize, Clone)]

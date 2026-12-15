@@ -65,6 +65,8 @@ pub(crate) fn codex(event: Event) -> i32 {
         }
         // Routed to rules.rs by mod.rs (it needs --file); never reaches here.
         Event::Rules => 2,
+        // Codex runs no hook around its native subagents; never wired.
+        Event::PreAgent => 0,
         Event::PostBash => {
             let Some(d) = payload() else { return 0 };
             if s(&d, "tool_name") != "Bash" {

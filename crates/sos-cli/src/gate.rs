@@ -21,7 +21,11 @@ pub enum GateCmd {
     Links,
     /// Run [ready].cmd, the end-to-end check, and record revision and result in evidence/ready/.
     /// Not part of `all`: run it before handing work over.
-    Ready,
+    Ready {
+        /// Run [ready].full_cmd instead: everything, without the time limit, once on a candidate.
+        #[arg(long)]
+        full: bool,
+    },
     /// The blueprint ([blueprint].file) has journeys with concrete examples and one marked skeleton,
     /// a data model and the irreversible actions. Not part of `all`: run it before the blueprint review.
     Blueprint,
@@ -148,8 +152,8 @@ fn gates(which: GateCmd) -> i32 {
             return 2;
         }
     };
-    if matches!(which, GateCmd::Ready) {
-        return crate::ready::run(&root, &cfg.ready);
+    if let GateCmd::Ready { full } = which {
+        return crate::ready::run(&root, &cfg.ready, full);
     }
     if matches!(which, GateCmd::Skeleton) {
         return crate::ready::skeleton(&root, &cfg.ready);
@@ -182,7 +186,7 @@ fn gates(which: GateCmd) -> i32 {
                 let msg = std::fs::read_to_string(&file).with_context(|| format!("reading {}", file.display()))?;
                 vec![ledger::gate(&cfg.ledger, &msg)?]
             }
-            GateCmd::Ready | GateCmd::Skeleton | GateCmd::PreCommit { .. } | GateCmd::PrePush { .. } => unreachable!("handled above"),
+            GateCmd::Ready { .. } | GateCmd::Skeleton | GateCmd::PreCommit { .. } | GateCmd::PrePush { .. } => unreachable!("handled above"),
         })
     })();
     match reports {

@@ -16,6 +16,7 @@ mod hook;
 mod kit;
 mod predict;
 mod ready;
+mod review;
 mod role;
 mod score;
 mod sessions;
@@ -92,6 +93,11 @@ enum Cmd {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Reviews of the product code as it is now; `decide` records what changes when they run out.
+    Review {
+        #[command(subcommand)]
+        cmd: Option<review::ReviewCmd>,
+    },
     /// Agent hooks: `sos hook claude|codex <session-start|pre-edit|pre-bash|post-bash>` (payload on
     /// stdin; exit 2 blocks), `rules --file F` (declarative rules), plus the agent-neutral
     /// `env-guard`, `sim-guard`, `status` and `rules --file F [--lint|--cases C]`.
@@ -151,6 +157,7 @@ fn main() {
         Cmd::Gate { which } => Ok(gate::run(which)),
         Cmd::Role { role, from, brief, out, timeout, dry_run } =>
             role::run(&role::Args { role, from, brief, out, timeout, dry_run }),
+        Cmd::Review { cmd } => review::run(cmd),
         Cmd::Hook { which } => Ok(hook::run(which)),
         Cmd::Usage(a) => usage::run(a),
         Cmd::Score(a) => score::run(a),
