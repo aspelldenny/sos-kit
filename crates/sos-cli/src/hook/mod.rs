@@ -6,6 +6,7 @@
 //!   sos hook claude|codex session-start   status lines (Claude: stdout; Codex: additionalContext)
 //!   sos hook claude|codex pre-edit        refuse edits of real .env files
 //!   sos hook claude|codex pre-bash        refuse xcodebuild test runs that clone the simulator
+//!   sos hook claude pre-agent             refuse one more review of product code that stopped changing
 //!   sos hook claude|codex post-bash       advisor trigger (watch.rs, in-process; asks `sos advise`)
 //!   sos hook claude|codex rules --file F  declarative rules (crate sos-rules; rules.rs)
 //!   sos hook rules --file F [--lint | --cases C.jsonl | --explain]   same, agent-neutral, plus lint and cases
@@ -41,13 +42,16 @@ pub enum Event {
     PreEdit,
     PreBash,
     PostBash,
+    /// Before a subagent starts: counts the `reviewer` ones and refuses a loop (review.rs). Claude
+    /// Code only: Codex runs no hook around its native subagents.
+    PreAgent,
     /// Declarative rules from `--file` (pre or post tool use, as the rules file says).
     Rules,
 }
 
 #[derive(Subcommand)]
 pub enum HookCmd {
-    /// Claude Code hook (payload on stdin): session-start, pre-edit, pre-bash, post-bash.
+    /// Claude Code hook (payload on stdin): session-start, pre-edit, pre-bash, pre-agent, post-bash.
     Claude {
         event: Event,
         /// Hook protocol the caller speaks (event names, output shape). This binary runs only the
@@ -140,7 +144,7 @@ fn guard_deadline(event: Event, codex: bool) {
         });
         return;
     }
-    if !matches!(event, Event::PreEdit | Event::PreBash | Event::Rules) {
+    if !matches!(event, Event::PreEdit | Event::PreBash | Event::PreAgent | Event::Rules) {
         return;
     }
     let _ = GUARD_START.set(Instant::now());

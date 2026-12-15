@@ -211,6 +211,10 @@ pub fn render(dir: &Path) -> String {
             out.push(format!("Người soát: {} — run it with `sos role reviewer --from <builder> --brief <file>`.", route.join("; ")));
         }
     }
+    if root.join(crate::review::LOG).is_file() {
+        let cfg = sos_gates::config::load(root).map(|c| c.review).unwrap_or_default();
+        out.extend(crate::review::note(root, &cfg));
+    }
     // Green slices do not prove the combined product works (Payquill F35 and F31): name the last
     // end-to-end result, or that nothing runs one.
     if let Some(t) = &sos_toml {
@@ -218,6 +222,10 @@ pub fn render(dir: &Path) -> String {
             out.push("Note: .sos.toml [ready] cmd is empty: nothing checks the whole product before handover.".into());
         } else {
             out.extend(crate::ready::last_note(root));
+            out.extend(crate::ready::streak_note(root));
+            // An unreadable .sos.toml is the gates' to report; the default reading will do here.
+            let review = sos_gates::config::load(root).map(|c| c.review).unwrap_or_default();
+            out.extend(crate::ready::stale_note(root, &review));
             // A product that has never run end to end is still a skeleton being built: say so each
             // session, so a second journey is not started on top of it.
             if !crate::ready::ever_passed(root) {

@@ -146,6 +146,12 @@ pub fn run(a: &Args) -> Result<i32> {
     if a.role == "worker" && !in_worktree(&root) {
         bail!("a worker run edits files: start it inside its own git worktree (git worktree add …), not the main checkout");
     }
+    // A review loop on product code that no longer changes stops here (review.rs).
+    let product = if a.role == "reviewer" { crate::review::fingerprint(&root, &cfg.review)? } else { None };
+    if let Some(why) = product.as_ref().and_then(|p| crate::review::refusal(&crate::review::state(&root, p))) {
+        eprintln!("{why}");
+        return Ok(1);
+    }
     if let Some(dir) = out.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -187,6 +193,12 @@ pub fn run(a: &Args) -> Result<i32> {
             Ok(1)
         }
         Some(_) => {
+            // Counted on the code the review started from, and only when it returned something.
+            if let Some(p) = &product {
+                if let Err(e) = crate::review::record(&root, p, "sos role") {
+                    eprintln!("sos role: this review was not counted: {e:#}");
+                }
+            }
             println!("{report}");
             eprintln!("sos role: done in {secs}s; report in {}", out.display());
             Ok(0)

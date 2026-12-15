@@ -36,4 +36,5 @@ Before planning or building screens or wording, read this. If it is empty for th
 | Purpose | Command |
 |---|---|
 | Build / test | <e.g. `make check`> |
-| Ready to hand over | `sos gate ready` (runs `.sos.toml` [ready] cmd, records the result) |
+| Slice merged, ready to hand over | `sos gate ready` (runs `.sos.toml` [ready] cmd, records the result) |
+| Candidate to submit | `sos gate ready --full` (runs [ready] full_cmd) |

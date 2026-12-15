@@ -43,6 +43,23 @@ pub(crate) fn claude(event: Event) -> i32 {
                 None => 0,
             }
         }
+        Event::PreAgent => {
+            let Some(d) = payload() else { return unreadable() };
+            if s(&tool_input(&d), "subagent_type") != "reviewer" {
+                return 0;
+            }
+            match crate::review::native(&root) {
+                Ok(None) => 0,
+                Ok(Some(why)) => {
+                    eprintln!("{why}");
+                    2
+                }
+                Err(e) => {
+                    eprintln!("BLOCKED: sos could not count this review: {e:#}.\n  → How to fix: `sos review` shows the same error; repair it, then call the reviewer again.");
+                    2
+                }
+            }
+        }
         // Routed to rules.rs by mod.rs (it needs --file); never reaches here.
         Event::Rules => 2,
         Event::PostBash => {

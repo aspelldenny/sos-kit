@@ -6,16 +6,18 @@ use anyhow::{bail, Result};
 use serde_json::Value;
 use std::path::Path;
 
-pub const EVENTS: [&str; 4] = ["session-start", "pre-edit", "pre-bash", "post-bash"];
+pub const EVENTS: [&str; 5] = ["session-start", "pre-edit", "pre-bash", "pre-agent", "post-bash"];
+/// Codex has no hook around its native subagents, so nothing to wire `pre-agent` to.
+pub const CODEX_EVENTS: [&str; 4] = ["session-start", "pre-edit", "pre-bash", "post-bash"];
 pub const FILES: [(&str, &str); 2] = [(".claude/settings.json", "claude"), (".codex/hooks.json", "codex")];
 const INSTALL: &str = "https://github.com/aspelldenny/sos-kit#quick-start";
 
-/// Guards (pre-edit, pre-bash) block on anything but "sos ran and returned 0": a missing `sos`
+/// Guards (pre-edit, pre-bash, pre-agent) block on anything but "sos ran and returned 0": a missing `sos`
 /// (127), an npm shim with no binary (1) and a `sos` too old for `--protocol` (clap's 2) all end
 /// as exit 2. No `exec`, so the exit code can still be looked at. The other events run bare.
 pub fn command(agent: &str, ev: &str) -> String {
     let call = format!("sos hook {agent} {ev} --protocol {}", crate::hook::PROTOCOL);
-    if matches!(ev, "pre-edit" | "pre-bash") {
+    if matches!(ev, "pre-edit" | "pre-bash" | "pre-agent") {
         format!("{call}; rc=$?; [ \"$rc\" = 0 ] || {{ [ \"$rc\" = 2 ] || echo \"BLOCKED: SOS Kit hook could not run \
                  (sos missing, too old, or failed: exit $rc). Install or upgrade sos: {INSTALL}\" >&2; exit 2; }}")
     } else {
@@ -69,7 +71,7 @@ fn old_codex_windows(ev: &str, py: &str) -> String {
 /// The template's commands rewritten into the Windows Codex form.
 pub fn codex_windows_template(body: &str, py: &str) -> Result<String> {
     let mut out = body.to_string();
-    for ev in EVENTS {
+    for ev in CODEX_EVENTS {
         let old = serde_json::to_string(&command("codex", ev))?;
         if !out.contains(&old) {
             bail!("internal: .codex/hooks.json template has no {ev} command to rewrite");
@@ -386,7 +388,7 @@ mod tests {
         for start in [hooks_file(old), hooks_file(|ev| command("codex", ev))] {
             let (text, _) = rewrite_on(Some("python".into()), "codex", &start, TEMPLATE).unwrap().unwrap();
             let forms = wired(&text);
-            assert_eq!(forms.len(), EVENTS.len(), "{text}");
+            assert_eq!(forms.len(), CODEX_EVENTS.len(), "{text}");
             assert!(forms.iter().all(|(_, f)| *f == Form::CurrentWindows("python".into())), "{text}");
             assert!(text.contains("my-audit.sh"), "{text}");
             assert_eq!(rewrite_on(Some("python".into()), "codex", &text, TEMPLATE).unwrap(), None, "idempotent");
@@ -412,7 +414,7 @@ mod tests {
 
     #[test]
     fn windows_launcher_survives_cmd_and_powershell() {
-        for ev in EVENTS {
+        for ev in CODEX_EVENTS {
             let c = codex_windows(ev, "python").unwrap();
             let body = c.strip_prefix("python -c \"").and_then(|b| b.strip_suffix('"')).unwrap();
             assert!(!body.contains(['$', '%', '!', '\\', '"', '&', '|', '<', '>', '^']), "{ev}: {body}");

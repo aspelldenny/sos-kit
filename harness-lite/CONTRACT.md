@@ -18,9 +18,9 @@ Before committing to an approach, compare the brief with actual code, dependenci
 
 Use the existing handoff or report: observation/evidence → consequence → proposed correction or resolving check. Quản đốc resolves technical issues within authority, structural ones included. Pause only dependent work; continue independent work. Product intent/taste changes still belong to Chủ nhà.
 
-A finding is closed by a correction plus affected verification, or by evidence explaining why it is not a defect. Agreement, a patch or a green unrelated suite is not closure. Keep unresolved consequential findings visible in current state and withhold readiness for the affected outcome. Check UI feedback against the rendered interaction and agreed references; distinguish functional defects, reference violations and optional taste suggestions.
+A finding is closed by a correction plus affected verification, or by evidence explaining why it is not a defect. Agreement, a patch or a green unrelated suite is not closure. Keep unresolved consequential findings visible in current state and withhold readiness for the affected outcome. A finding about the product blocks by its consequence, even as a constructed counterexample. A finding about a test, a checking tool or missing coverage blocks only when a real product defect (not one planted to probe the tool) got past it, or when it is the only guard of stored data, money, privacy or a number or conclusion the product states to its user; fix any other once with the batch, or record it as a known limit. Check UI feedback against the rendered interaction and agreed references; distinguish functional defects, reference violations and optional taste suggestions.
 
-Each additional loop must answer a specific unresolved question. Choose the smallest check that can resolve it; broaden only when new risk or evidence warrants it. If a repair fails or discussion repeats without new evidence, diagnose whether the gap is context, environment, task size or reasoning before changing approach/model. Do not turn repeated debate into an automatic human approval gate.
+Each additional loop must answer a specific unresolved question. Choose the smallest check that can resolve it; broaden only when new risk or evidence warrants it. A new counterexample in a checking tool is not new evidence about the product: three reviews without a change to the product code need a decision, and `sos` refuses the next one until it is recorded (`sos review`). If a repair fails or discussion repeats without new evidence, diagnose whether the gap is context, environment, task size or reasoning before changing approach/model. Do not turn repeated debate into an automatic human approval gate.
 
 ## Produce and verify
 
@@ -28,7 +28,7 @@ Carry the assigned outcome through execution and relevant verification. A plan, 
 
 Before writing tests or choosing what to run, read [VERIFY.md](VERIFY.md).
 
-Match the environment to the claim: a simulator pass is not device verification; a build is not a release. Record repeatable command/setup, artifact/revision, environment and observed outcome with an appropriate result artifact. Missing critical checks block readiness claims. Distinguish a work item implemented from the combined candidate verified; state what remains unverified and why.
+Match the environment to the claim: a simulator pass is not device verification; a build is not a release. Record repeatable command/setup, artifact/revision, environment and observed outcome with an appropriate result artifact. Missing critical checks, in the sense above, block readiness claims. Distinguish a work item implemented from the combined candidate verified; state what remains unverified and why.
 
 Preserve historical evidence, but invalidate current readiness when a change or finding affects it. Reuse checks only with an explicit reason their artifact, scope, configuration and environment still apply. Respect existing schemas and gates; report and reproduce a suspected gate defect instead of bypassing it. Changes to gates need verification of the gate itself.
 
