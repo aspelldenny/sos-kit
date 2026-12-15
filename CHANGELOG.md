@@ -2,7 +2,9 @@
 
 All notable changes to sos-kit. Format loosely follows Keep a Changelog. Versions are wave-based, not date-based.
 
-## Unreleased
+## v0.7.0 — 2026-12-15 — review loops stop, checks in three tiers, the stage an app is in
+
+- **Why 0.7.0.** Pre-1.0, a change to what an installed app enforces takes the minor number. From the moment this `sos` is installed, before any `sos update`, the fourth review of unchanged product code through `sos role reviewer` is refused until `sos review decide`.
 
 - **A review loop stops by itself.** In Ninety-Five one accessibility test tool was reviewed 34 times in a row (30/11–03/12) while the app's code did not change; only Chủ nhà ended it. `sos` now takes a fingerprint of the product code in the working tree before each review and counts the reviews of exactly that code, through `sos role reviewer` and Claude Code's `reviewer` subagent (new hook event `pre-agent`). After three it refuses the next until `sos review decide "<what changes>"`; from the tenth on it needs Chủ nhà's words (`--owner`). `.sos.toml` `[review] product` is a regex of product paths; empty means everything but docs, tests, the kit, scripts and hidden files. Replayed on that app's history it stops the loop at 19:51 on 30/11. Plan and limits: `docs/plans/DUNG-VONG-SOAT-2026-12-15.md`.
 - **A defect in a test is not a defect in the product.** The contract lets a finding about a test, a checking tool or missing coverage block only when a real product defect got past it, or when it is the only guard of stored data, money, privacy or a number the product states. "A repair failed twice" no longer calls another review; Quản đốc chooses another way, drops the check or records the limit.
