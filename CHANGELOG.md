@@ -2,6 +2,10 @@
 
 All notable changes to sos-kit. Format loosely follows Keep a Changelog. Versions are wave-based, not date-based.
 
+## Unreleased
+
+- **`sos gate ready-cause`: say why a red run was red.** In Ninety-Five 24 of 45 `sos gate ready` runs failed, and which of them were product defects could only be worked out by digging through notes; the first retrospective was misled by not asking. `sos gate ready-cause <run time> <app|test|machine>[,…] --evidence "…"` records it in `evidence/ready/causes.log`, and a FAIL prints the command. It is optional and opens nothing: the run stays FAIL, no gate or status reads the record, and `runs.log` keeps its format. `sos score` prints red runs and hours with an app defect, without one and not recorded, the false-alarm share of those recorded, and runs and hours per cause (a run naming two counts under both). Two FAILs that started in the same second cannot be told apart, so neither can be recorded. The causes are claims: check a few independently before changing the kit on them. Earlier runs can be recorded too. Not added: a separate "did not run" result, because only one such run was confirmed and its script has since been fixed.
+
 ## v0.7.0 — 2026-12-15 — review loops stop, checks in three tiers, the stage an app is in
 
 - **Why 0.7.0.** Pre-1.0, a change to what an installed app enforces takes the minor number. From the moment this `sos` is installed, before any `sos update`, the fourth review of unchanged product code through `sos role reviewer` is refused until `sos review decide`.

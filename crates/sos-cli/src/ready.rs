@@ -31,11 +31,64 @@ fn git(root: &Path, args: &[&str]) -> Option<String> {
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 
-fn record(root: &Path, line: &str) -> Result<()> {
-    let path = root.join(LOG);
-    std::fs::create_dir_all(path.parent().unwrap_or(root)).with_context(|| format!("creating the folder of {LOG}"))?;
-    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path).with_context(|| format!("opening {LOG}"))?;
-    writeln!(f, "{line}").with_context(|| format!("writing {LOG}"))
+/// Why runs were red: `<run time> <cause>[,<cause>] <recorded at> — <evidence>`, one line per answer.
+/// Beside the log and not in it: the banner and `skeleton` read the log's last line, and a FAIL stays
+/// a FAIL whatever is said about it. Only `sos score` reads this file.
+pub const CAUSES: &str = "evidence/ready/causes.log";
+
+/// What made a run red. Not looked into yet is no line at all, never a value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, clap::ValueEnum)]
+pub enum Cause {
+    App,
+    Test,
+    Machine,
+}
+
+pub const CAUSE_WORDS: [(&str, Cause); 3] = [("app", Cause::App), ("test", Cause::Test), ("machine", Cause::Machine)];
+
+/// The latest answer for each run, by the run's time. A line this file's writer would not write is no answer.
+pub fn causes(root: &Path) -> std::collections::BTreeMap<String, Vec<Cause>> {
+    std::fs::read_to_string(root.join(CAUSES)).unwrap_or_default().lines().filter_map(|l| {
+        let (head, evidence) = l.split_once(" — ")?;
+        let [run, named, _at] = head.split(' ').collect::<Vec<_>>()[..] else { return None };
+        let named: Option<Vec<Cause>> = named.split(',').map(|w| CAUSE_WORDS.iter().find(|c| c.0 == w).map(|c| c.1)).collect();
+        (!evidence.trim().is_empty()).then_some((run.to_string(), named?))
+    }).collect()
+}
+
+/// `sos gate ready-cause`: say why a recorded FAIL was red.
+pub fn record_cause(root: &Path, run: &str, named: &[Cause], evidence: &str) -> i32 {
+    let evidence = evidence.split_whitespace().collect::<Vec<_>>().join(" ");
+    if evidence.is_empty() {
+        eprintln!("⛔ sos gate ready-cause: no evidence given.\n  → How to fix: name what shows the cause: the fixing commit, a log line, or the rerun and its result. \
+                   Not known yet: record nothing, and `sos score` counts the run as not recorded.");
+        return 1;
+    }
+    let log = std::fs::read_to_string(root.join(LOG)).unwrap_or_default();
+    let reds = log.lines().filter(|l| l.starts_with("FAIL ") && l.split(' ').nth(2) == Some(run)).count();
+    if reds > 1 {
+        eprintln!("⛔ sos gate ready-cause: {LOG} has {reds} FAILs at `{run}`, so one answer would speak for all of them.\n  → How to fix: record nothing for these; `sos score` counts them as not recorded.");
+        return 1;
+    }
+    if reds == 0 {
+        eprintln!("⛔ sos gate ready-cause: {LOG} has no FAIL at `{run}`.\n  → How to fix: copy the third field of the FAIL line there, e.g. 2026-11-22T20:54:49. A PASS or OVER has no cause to record.");
+        return 1;
+    }
+    let words = CAUSE_WORDS.iter().filter(|c| named.contains(&c.1)).map(|c| c.0).collect::<Vec<_>>().join(",");
+    let before = causes(root).contains_key(run);
+    if let Err(e) = append(root, CAUSES, &format!("{run} {words} {} — {evidence}", crate::role::local_time("%Y-%m-%dT%H:%M:%S"))) {
+        eprintln!("⛔ sos gate ready-cause: {e:#}.\n  → How to fix: make {CAUSES} writable and record it again.");
+        return 2;
+    }
+    println!("Recorded for {run}: {words}{}. The run stays FAIL.", if before { " (replaces the earlier answer)" } else { "" });
+    0
+}
+
+fn append(root: &Path, file: &str, line: &str) -> Result<()> {
+    let path = root.join(file);
+    std::fs::create_dir_all(path.parent().unwrap_or(root)).with_context(|| format!("creating the folder of {file}"))?;
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path).with_context(|| format!("opening {file}"))?;
+    writeln!(f, "{line}").with_context(|| format!("writing {file}"))
 }
 
 /// A process as `ps` shows it: pid and start time, so a reused pid is not taken for the old one.
@@ -208,7 +261,7 @@ pub fn run(root: &Path, cfg: &ReadyConfig, full: bool) -> i32 {
     let word = word(status.is_some_and(|s| s.success()), secs, max);
     let code = status.map_or(124, |s| s.code().unwrap_or(-1));
     let line = format!("{word} {rev} {ts} {secs}s exit={code} — {}", cmd.split_whitespace().collect::<Vec<_>>().join(" "));
-    if let Err(e) = record(root, &line) {
+    if let Err(e) = append(root, LOG, &line) {
         eprintln!("⛔ sos gate ready: {e:#}.\n  → How to fix: make {LOG} writable and run again; the result was: {line}");
         return 2;
     }
@@ -221,6 +274,9 @@ pub fn run(root: &Path, cfg: &ReadyConfig, full: bool) -> i32 {
         _ => "fix what the command reported and rerun those tests alone; run `sos gate ready` again when they are green.".into(),
     };
     eprintln!("  → How to fix: {how}");
+    if word == "FAIL" {
+        eprintln!("  Once you know why it was red: sos gate ready-cause {ts} <app|test|machine, comma-separated> --evidence \"<commit, log line or rerun>\"");
+    }
     if let Some(n) = streak_note(root) {
         eprintln!("  {n}");
     }
@@ -476,6 +532,49 @@ mod tests {
         assert_eq!(run(d.path(), &cfg, true), 1);
         assert!(last_note(d.path()).unwrap().contains("— true && false"));
         assert_eq!(skeleton(d.path(), &cfg), 0);
+    }
+
+    #[test]
+    fn a_cause_is_recorded_beside_the_run_and_changes_no_verdict() {
+        use Cause::*;
+        let d = repo();
+        let p = d.path();
+        let cfg = ReadyConfig { cmd: "r".into(), ..Default::default() };
+        std::fs::create_dir_all(p.join("evidence/ready")).unwrap();
+        let log = "FAIL abc1234 2026-11-22T20:54:49 0s exit=1 — r\nPASS abc1234 2026-11-22T21:00:00 9s exit=0 — r\n\
+                   OVER abc1234 2026-11-22T22:00:00 9s exit=0 — r\nFAIL abc1234 2026-11-23T09:44:02 7837s exit=65 — r\n";
+        std::fs::write(p.join(LOG), log).unwrap();
+        assert!(causes(p).is_empty(), "a log from before this file has no answers");
+
+        // Refused: no such run, a PASS, an OVER, no evidence. Nothing is written.
+        for run in ["2026-01-01T00:00:00", "2026-11-22T21:00:00", "2026-11-22T22:00:00", ""] {
+            assert_eq!(record_cause(p, run, &[Test], "x"), 1, "{run}");
+        }
+        assert_eq!(record_cause(p, "2026-11-22T20:54:49", &[Machine], " \n "), 1);
+        assert!(!p.join(CAUSES).exists());
+
+        // Two reds that started in the same second cannot be told apart.
+        std::fs::write(p.join(LOG), format!("{log}FAIL abc1234 2026-11-23T09:44:02 1s exit=1 — r\n")).unwrap();
+        assert_eq!(record_cause(p, "2026-11-23T09:44:02", &[Machine], "x"), 1);
+        assert!(!p.join(CAUSES).exists());
+        std::fs::write(p.join(LOG), log).unwrap();
+
+        let note = last_note(p);
+        assert_eq!(record_cause(p, "2026-11-22T20:54:49", &[App], "a guess"), 0);
+        assert_eq!(record_cause(p, "2026-11-22T20:54:49", &[Machine], "stale lock:\npid 15319 was dead"), 0);
+        assert_eq!(record_cause(p, "2026-11-23T09:44:02", &[Machine, Test, Machine], "erase + fcfbedb"), 0);
+        let c = causes(p);
+        assert_eq!(c["2026-11-22T20:54:49"], [Machine], "the latest answer counts");
+        assert_eq!(c["2026-11-23T09:44:02"], [Test, Machine]);
+        assert_eq!(std::fs::read_to_string(p.join(CAUSES)).unwrap().lines().count(), 3, "earlier answers stay on file");
+
+        assert_eq!(std::fs::read_to_string(p.join(LOG)).unwrap(), log);
+        assert_eq!(last_note(p), note);
+        assert_eq!(skeleton(p, &cfg), 1);
+
+        // Edited by hand: an unknown word or no evidence is no answer.
+        std::fs::write(p.join(CAUSES), "a flake t — x\nb test t — \nc test,flake t — x\nd test t — x\ngarbage\n").unwrap();
+        assert_eq!(causes(p).into_keys().collect::<Vec<_>>(), ["d"]);
     }
 
     #[test]

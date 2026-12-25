@@ -2,7 +2,7 @@
 //! with the kit and without, before an upgrade and after (plan `docs/plans/VAI-CHUYEN-GIA-2026-11-11.md`, N2).
 //!
 //! Read-only on the repo: git history (fix commits by their `Caught-by:` layer and `Escaped-from:` stage), `.sos.toml`,
-//! `evidence/ready/runs.log`, `evidence/bite/*.json`, `.advise-state/calls.jsonl`; with `--tokens`,
+//! `evidence/ready/runs.log` and `causes.log`, `evidence/bite/*.json`, `.advise-state/calls.jsonl`; with `--tokens`,
 //! `sos usage` for this folder. `--save` writes the JSON to `evidence/score/`.
 //!
 //! The headline number is the escape rate: of the fixes whose layer is recorded, the share a person
@@ -126,6 +126,47 @@ fn ready(root: &Path, cfg: &sos_gates::config::Config, since: Option<&str>) -> V
         "pass": pass,
         "fail": runs.len() - pass,
         "last": runs.last(),
+        "red": red(&runs, &crate::ready::causes(root)),
+    })
+}
+
+/// FAIL runs by recorded cause. A run that names the app at all is not a false alarm; one with no
+/// record counts in neither, so silence never lowers or raises the rate.
+fn red(runs: &[&str], causes: &BTreeMap<String, Vec<crate::ready::Cause>>) -> Value {
+    use crate::ready::{Cause, CAUSE_WORDS};
+    let hours = |secs: u64| json!((secs as f64 / 360.0).round() / 10.0);
+    // (runs, seconds) of: all, the app among the causes, no app, not recorded.
+    let mut n = [(0usize, 0u64); 4];
+    // The same per cause; a run naming two counts under both.
+    let mut by = [(0usize, 0u64); CAUSE_WORDS.len()];
+    for l in runs.iter().filter(|l| l.starts_with("FAIL ")) {
+        let f: Vec<&str> = l.split(' ').collect();
+        let secs = f.get(3).and_then(|s| s.strip_suffix('s')?.parse().ok()).unwrap_or(0);
+        let named = f.get(2).and_then(|t| causes.get(*t));
+        let kind = match named {
+            Some(c) if c.contains(&Cause::App) => 1,
+            Some(_) => 2,
+            None => 3,
+        };
+        for i in [0, kind] {
+            n[i].0 += 1;
+            n[i].1 += secs;
+        }
+        for (b, (_, cause)) in by.iter_mut().zip(CAUSE_WORDS) {
+            if named.is_some_and(|c| c.contains(&cause)) {
+                b.0 += 1;
+                b.1 += secs;
+            }
+        }
+    }
+    let by: Map<String, Value> = CAUSE_WORDS.iter().zip(by).map(|((w, _), (runs, secs))| (w.to_string(), json!({"runs": runs, "hours": hours(secs)}))).collect();
+    json!({
+        "runs": n[0].0, "hours": hours(n[0].1),
+        "with_app": n[1].0, "with_app_hours": hours(n[1].1),
+        "false_alarms": n[2].0, "false_alarm_hours": hours(n[2].1),
+        "not_recorded": n[3].0, "not_recorded_hours": hours(n[3].1),
+        "by_cause": by,
+        "false_alarm_rate": ratio(n[2].0, n[1].0 + n[2].0),
     })
 }
 
@@ -284,6 +325,19 @@ fn table(s: &Value) -> String {
         r["runs"], r["pass"], r["fail"],
         r["last"].as_str().map(|l| format!("; last: {l}")).unwrap_or_default()
     );
+    let d = &r["red"];
+    if d["runs"].as_u64().unwrap_or(0) > 0 {
+        o += &format!(
+            "  red runs     {} FAIL ({} h): {} with an app defect ({} h), {} without ({} h), {} cause not recorded ({} h); false alarms {} of those recorded, as claimed\n",
+            d["runs"], d["hours"], d["with_app"], d["with_app_hours"], d["false_alarms"], d["false_alarm_hours"],
+            d["not_recorded"], d["not_recorded_hours"], pct(&d["false_alarm_rate"])
+        );
+        let by: Vec<String> = crate::ready::CAUSE_WORDS.iter().map(|(w, _)| (w, &d["by_cause"][w])).filter(|(_, c)| c["runs"] != 0)
+            .map(|(w, c)| format!("{w} {} ({} h)", c["runs"], c["hours"])).collect();
+        if !by.is_empty() {
+            o += &format!("  red causes   {} (as claimed; a run naming two counts under both)\n", by.join(" · "));
+        }
+    }
     let b = &s["bite"];
     o += &format!("  bite         {} runs; {}/{} mutants killed ({})\n", b["runs"], b["killed"], b["mutants"], pct(&b["kill_rate"]));
     let a = &s["advisor"];
@@ -374,6 +428,32 @@ mod tests {
         // A day after every commit leaves nothing counted.
         let later = score(d.path(), Some("2999-01-01"), false).unwrap();
         assert_eq!(later["history"]["commits"], 0);
+    }
+
+    #[test]
+    fn red_runs_are_split_by_recorded_cause() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path();
+        assert!(Command::new("git").current_dir(p).args(["init", "-q"]).status().unwrap().success());
+        std::fs::create_dir_all(p.join("evidence/ready")).unwrap();
+        let day = |n: u32| format!("2026-11-0{n}T10:00:00");
+        let log: String = (1..=4).map(|n| format!("FAIL abc {} 7200s exit=1 — r\n", day(n))).collect();
+        std::fs::write(p.join("evidence/ready/runs.log"), format!("{log}OVER abc {} 7200s exit=0 — r\nPASS abc {} 7200s exit=0 — r\n", day(5), day(6))).unwrap();
+        // Before anything is recorded: every red is unknown, and there is no rate.
+        let s = score(p, None, false).unwrap();
+        assert_eq!((s["ready"]["red"]["runs"].as_u64(), s["ready"]["red"]["not_recorded"].as_u64()), (Some(4), Some(4)));
+        assert!(s["ready"]["red"]["false_alarm_rate"].is_null());
+
+        std::fs::write(p.join("evidence/ready/causes.log"), format!("{} app,test t — x\n{} test t — x\n{} test,machine t — x\n", day(1), day(2), day(3))).unwrap();
+        let s = score(p, None, false).unwrap();
+        let r = &s["ready"]["red"];
+        assert_eq!((r["with_app"].as_u64(), r["false_alarms"].as_u64(), r["not_recorded"].as_u64()), (Some(1), Some(2), Some(1)), "{r}");
+        assert!(table(&s).contains("red causes   app 1 (2.0 h) · test 3 (6.0 h) · machine 1 (2.0 h) ("), "{}", table(&s));
+        assert_eq!((r["false_alarm_hours"].as_f64(), r["false_alarm_rate"].as_f64()), (Some(4.0), Some(0.667)));
+        // The recorded causes change none of the run counts.
+        assert_eq!((s["ready"]["pass"].as_u64(), s["ready"]["fail"].as_u64()), (Some(1), Some(5)));
+        assert!(table(&s).contains("4 FAIL (8.0 h): 1 with an app defect (2.0 h), 2 without (4.0 h), 1 cause not recorded (2.0 h); false alarms 67%"), "{}", table(&s));
+        assert_eq!(score(p, Some("2026-11-03"), false).unwrap()["ready"]["red"]["runs"], 2);
     }
 
     #[test]
