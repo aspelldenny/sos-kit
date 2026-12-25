@@ -26,6 +26,18 @@ pub enum GateCmd {
         #[arg(long)]
         full: bool,
     },
+    /// Record why a FAIL of `ready` was red, once the red tests have been looked at. The run stays
+    /// FAIL and no gate reads this; `sos score` counts it. Recording again replaces the answer.
+    ReadyCause {
+        /// The run's time as `ready` printed it, e.g. 2026-11-22T20:54:49.
+        run: String,
+        /// Every cause found, comma-separated: app (a defect in the product), test (the tests or a check), machine.
+        #[arg(value_enum, value_delimiter = ',', required = true)]
+        causes: Vec<crate::ready::Cause>,
+        /// What shows it: the fixing commit, a log line, the rerun and its result.
+        #[arg(long)]
+        evidence: String,
+    },
     /// The blueprint ([blueprint].file) has journeys with concrete examples and one marked skeleton,
     /// a data model and the irreversible actions. Not part of `all`: run it before the blueprint review.
     Blueprint,
@@ -155,6 +167,9 @@ fn gates(which: GateCmd) -> i32 {
     if let GateCmd::Ready { full } = which {
         return crate::ready::run(&root, &cfg.ready, full);
     }
+    if let GateCmd::ReadyCause { run, causes, evidence } = &which {
+        return crate::ready::record_cause(&root, run, causes, evidence);
+    }
     if matches!(which, GateCmd::Skeleton) {
         return crate::ready::skeleton(&root, &cfg.ready);
     }
@@ -186,7 +201,7 @@ fn gates(which: GateCmd) -> i32 {
                 let msg = std::fs::read_to_string(&file).with_context(|| format!("reading {}", file.display()))?;
                 vec![ledger::gate(&cfg.ledger, &msg)?]
             }
-            GateCmd::Ready { .. } | GateCmd::Skeleton | GateCmd::PreCommit { .. } | GateCmd::PrePush { .. } => unreachable!("handled above"),
+            GateCmd::Ready { .. } | GateCmd::ReadyCause { .. } | GateCmd::Skeleton | GateCmd::PreCommit { .. } | GateCmd::PrePush { .. } => unreachable!("handled above"),
         })
     })();
     match reports {
